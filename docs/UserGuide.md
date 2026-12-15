@@ -361,10 +361,30 @@ sequenceFlow1.setProperties(properties);
 
 | 示例条件表达式                          | 返回值  | 描述                                              |
 | ---------------------------------------------- | ---------- | --------------------------------------------------- |
-| orderId.equals("456")                          | true/false | 如果没有传入orderId的值，引擎会返回缺失属性错误提示 |
+| orderId.equals("456")                          | true/false | 如果没有传入orderId的值，引擎会返回计算失败 |
 | count>0                                        | true/false |                                                     |
 | 0>count && count<10                            | true/false |                                                     |
 | orderId.equals("123") &#124;&#124; orderId.equals("456") | true/false |                                                     |
+
+默认计算器支持直接书写条件和 `${...}` 包装。Groovy 编译时会检查类白名单和方法名黑名单。例如，`status == 'execute'` 可以正常比较，调用名为 `execute` 的方法会被拒绝。校验或求值失败时返回错误码 `4018`。
+
+引擎按顶层变量分别校验类型，并逐个检查容器中的键、值和元素。常用入参包括字符串、基本类型的包装类、`BigDecimal`、`BigInteger`、基本类型数组和包装类数组。
+
+每次求值前，引擎会为支持的容器和数组创建独立副本，包括嵌套的键、值和元素。脚本修改副本不会改变调用方的数据。复制期间请避免并发修改原数据。
+
+普通 Map、List 和 Set 按遍历顺序分别复制为 `LinkedHashMap`、`ArrayList` 和 `LinkedHashSet`。支持常用 JDK 集合、Guava 的 `ImmutableList`、`ImmutableMap`、`ImmutableSet`，以及 `ConcurrentHashMap` 的键值视图、`TreeMap` 的子映射和列表的子列表、反转视图。Fastjson 的 `JSONObject` 和 `JSONArray` 使用同类型副本，保留原有取值方法。
+
+容器数组会保留维度和兼容的组件类型，例如 `Collection[]`、`Map[]` 和 `List[]`。如果原类型不能容纳副本，组件类型会随容器转换，例如 `LinkedList[]` 转为 `ArrayList[]`。数组中的每个元素仍须通过校验。
+
+请使用普通集合操作。例如，`LinkedList.peek()` 可以改为 `stages.isEmpty() ? null : stages[0]`。如果条件依赖 `TreeMap.firstKey()`、`floorEntry()` 或 `TreeSet.floor()`，请在业务侧先算出需要的值再传入。
+
+副本不保留自定义比较器、并发特性或只读限制。对忽略大小写的映射，请使用实际存储的键名。单独传入的 `Map.values()` 视图会转为列表，与列表比较时按内容判断相等。判断成员是否存在时请用 `contains`。业务自定义集合及不实现 `List` 的队列（包括队列包装类）不受支持。
+
+若复制后不同的 Map 键或 Set 元素变得相等，整个顶层变量会被标记为受限，防止覆盖或去重改变路由结果。用作 Map 键或 Set 元素的容器需要计算哈希，其参与哈希计算的嵌套结构不能循环，最多支持 64 层容器。这个限制不影响普通列表元素或 Map 值的复制。
+
+`binding.hasVariable('order')` 判断是否传入了 `order`。显式传入 `null` 或受限类型时均返回 `true`，未传入时返回 `false`。如果变量或其嵌套元素的类型不受支持，其他变量仍可正常使用。读取受限变量或在含有受限变量时通过 `binding.variables` 获取全部变量会返回错误码 `4018`。
+
+请只允许可信人员编辑流程条件。脚本仍在引擎所在的 JVM 中运行，编译检查无法提供进程隔离或资源配额。条件中请勿声明类、方法、包，或使用注解和动态方法名。
 
 **约束规则**
 
